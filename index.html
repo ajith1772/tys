@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plickers Attendance & WhatsApp Share | ക്ലാസ്സ്റൂം അറ്റൻഡൻസ് സ്കാനർ</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans Malayalam -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Malayalam:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- QRCode.js for generating compatible Plickers-style student cards -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- jsQR for real-time webcam QR card scanning & orientation detection -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans Malayalam', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+
+        /* Print Layout for Student Cards */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #printable-cards-area, #printable-cards-area * {
+                visibility: visible;
+            }
+            #printable-cards-area {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .plickers-card-sheet {
+                page-break-inside: avoid;
+                break-inside: avoid;
+                border: 2px dashed #94a3b8 !important;
+                box-shadow: none !important;
+                margin-bottom: 16px;
+            }
+        }
+
+        /* Card Edge Labels (Compatible with Plickers Quiz Cards) */
+        .side-label-top {
+            top: 5px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        .side-label-right {
+            right: 7px;
+            top: 50%;
+            transform: translateY(-50%) rotate(90deg);
+        }
+        .side-label-bottom {
+            bottom: 5px;
+            left: 50%;
+            transform: translateX(-50%) rotate(180deg);
+        }
+        .side-label-left {
+            left: 7px;
+            top: 50%;
+            transform: translateY(-50%) rotate(-90deg);
+        }
+
+        .tab-btn.active {
+            background-color: #059669;
+            color: white;
+            box-shadow: 0 4px 6px -1px rgba(5, 150, 105, 0.25);
+        }
+
+        /* Scan Flash Effect */
+        @keyframes scanPulse {
+            0% { box-shadow: inset 0 0 0 0 rgba(16, 185, 129, 0.8); }
+            50% { box-shadow: inset 0 0 0 18px rgba(16, 185, 129, 0.5); }
+            100% { box-shadow: inset 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        .scan-flash {
+            animation: scanPulse 0.45s ease-out;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Top Navigation Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-xl font-bold shadow-md">
+                    <i class="fa-solid fa-clipboard-user"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-extrabold text-slate-900 leading-tight">
+                        Plickers Attendance <span class="text-emerald-600 font-bold text-sm sm:text-base">| അറ്റൻഡൻസ് സ്കാനർ</span>
+                    </h1>
+                    <p class="text-xs text-slate-500">Card Scanner & Instant WhatsApp Group Absentees Share</p>
+                </div>
+            </div>
+
+            <!-- Navigation Tabs -->
+            <nav class="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1.5 rounded-xl">
+                <button onclick="switchTab('attendance')" id="tab-attendance" class="tab-btn active px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-qrcode"></i>
+                    <span>Mark Attendance <span class="hidden md:inline">(ഹാജർ)</span></span>
+                </button>
+                <button onclick="switchTab('students')" id="tab-students" class="tab-btn text-slate-700 hover:bg-white px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-users"></i>
+                    <span>Students <span class="hidden md:inline">(വിദ്യാർത്ഥികൾ)</span></span>
+                </button>
+                <button onclick="switchTab('cards')" id="tab-cards" class="tab-btn text-slate-700 hover:bg-white px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-id-card"></i>
+                    <span>Print Cards <span class="hidden md:inline">(കാർഡുകൾ)</span></span>
+                </button>
+                <button onclick="switchTab('history')" id="tab-history" class="tab-btn text-slate-700 hover:bg-white px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-clock-rotate-left"></i>
+                    <span>History <span class="hidden md:inline">(റിപ്പോർട്ട്)</span></span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Main Container -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- =====================================================================
+             TAB 1: MARK ATTENDANCE (CAMERA SCANNER + ROSTER GRID + WHATSAPP SHARE)
+        ====================================================================== -->
+        <section id="view-attendance" class="space-y-6">
+
+            <!-- Top Class, Date & Live Summary Bar -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                    <!-- Class / Division Name -->
+                    <div class="md:col-span-4">
+                        <label class="block text-xs font-bold text-slate-600 uppercase mb-1">
+                            Class / Division (ക്ലാസ്സ് & ഡിവിഷൻ)
+                        </label>
+                        <div class="relative">
+                            <i class="fa-solid fa-school absolute left-3 top-3 text-slate-400 text-sm"></i>
+                            <input type="text" id="class-name-input" onchange="saveClassMetadata()" oninput="updateWhatsAppPreview()" placeholder="ഉദാ: Class 5 A / 10 B" class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                        </div>
+                    </div>
+
+                    <!-- Date Picker -->
+                    <div class="md:col-span-3">
+                        <label class="block text-xs font-bold text-slate-600 uppercase mb-1">
+                            Attendance Date (തീയതി)
+                        </label>
+                        <input type="date" id="attendance-date-input" onchange="onDateChanged()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                    </div>
+
+                    <!-- Live Counts Pills -->
+                    <div class="md:col-span-5 grid grid-cols-3 gap-2">
+                        <div class="bg-slate-100 rounded-xl p-2.5 text-center border border-slate-200">
+                            <span class="block text-[11px] font-bold text-slate-500 uppercase">Total (ആകെ)</span>
+                            <span id="stat-total" class="text-lg sm:text-xl font-extrabold text-slate-900">0</span>
+                        </div>
+                        <div class="bg-emerald-50 rounded-xl p-2.5 text-center border border-emerald-200">
+                            <span class="block text-[11px] font-bold text-emerald-700 uppercase">Present (ഹാജർ)</span>
+                            <span id="stat-present" class="text-lg sm:text-xl font-extrabold text-emerald-700">0</span>
+                        </div>
+                        <div class="bg-rose-50 rounded-xl p-2.5 text-center border border-rose-200">
+                            <span class="block text-[11px] font-bold text-rose-700 uppercase">Absent (ആബ്സന്റ്)</span>
+                            <span id="stat-absent" class="text-lg sm:text-xl font-extrabold text-rose-700">0</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Two-Column Workspace -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+                <!-- LEFT 7 COLS: Card Scanner + Interactive Student Attendance Grid -->
+                <div class="lg:col-span-7 space-y-6">
+
+                    <!-- Card Scanner & Simulator Box -->
+                    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+                        <div class="bg-slate-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                                <h2 class="font-bold text-sm sm:text-base">Card Scanner (കാർഡ് സ്കാനർ)</h2>
+                            </div>
+                            <div class="flex bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+                                <button onclick="setScannerMode('camera')" id="btn-mode-camera" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white transition">
+                                    <i class="fa-solid fa-camera mr-1"></i> Camera Scan
+                                </button>
+                                <button onclick="setScannerMode('simulator')" id="btn-mode-simulator" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white transition">
+                                    <i class="fa-solid fa-vial mr-1"></i> Card Simulator
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- CAMERA SCANNER PANEL -->
+                        <div id="scanner-camera-panel" class="p-4 sm:p-5 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="text-xs text-slate-600">
+                                    വിദ്യാർത്ഥികൾ <strong>Plickers കാർഡ്</strong> (A മുകളിൽ വരത്തക്കവിധം) ഉയർത്തിപ്പിടിക്കുക. സ്കാൻ ചെയ്യുമ്പോൾ ഉടൻ <strong>Present</strong> ആകും.
+                                </p>
+                                <div class="flex items-center gap-2">
+                                    <button onclick="startCamera()" id="btn-cam-start" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm transition">
+                                        <i class="fa-solid fa-play mr-1"></i> Start Camera
+                                    </button>
+                                    <button onclick="flipCamera()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3 py-2 rounded-xl transition" title="Switch Front/Back Camera">
+                                        <i class="fa-solid fa-camera-rotate"></i> Flip
+                                    </button>
+                                    <button onclick="stopCamera()" id="btn-cam-stop" class="hidden bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3 py-2 rounded-xl transition">
+                                        <i class="fa-solid fa-stop mr-1"></i> Stop
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Camera Viewport -->
+                            <div id="camera-viewport-box" class="relative w-full aspect-video max-h-72 bg-slate-950 rounded-2xl overflow-hidden border-2 border-slate-800 flex items-center justify-center">
+                                <video id="att-video" class="w-full h-full object-cover" playsinline muted></video>
+                                <canvas id="att-overlay-canvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+                                <canvas id="att-hidden-canvas" class="hidden"></canvas>
+
+                                <div id="camera-off-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-4 text-center">
+                                    <i class="fa-solid fa-qrcode text-4xl mb-2 text-emerald-500"></i>
+                                    <p class="text-sm font-bold text-slate-200">Camera Ready for Card Scanning</p>
+                                    <p class="text-xs text-slate-400 mt-1">Click "Start Camera" to scan student QR cards, or tap students directly below.</p>
+                                </div>
+                            </div>
+
+                            <div class="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 flex items-center justify-between text-xs">
+                                <span class="text-slate-500 font-semibold">Last Scanned:</span>
+                                <span id="last-scanned-banner" class="font-extrabold text-emerald-700">None yet</span>
+                            </div>
+                        </div>
+
+                        <!-- CARD SIMULATOR PANEL (For Testing Without Printed Cards) -->
+                        <div id="scanner-simulator-panel" class="hidden p-4 sm:p-5 space-y-4">
+                            <div class="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-900">
+                                <strong>Card Test Simulator:</strong> പ്രിന്റ് ചെയ്ത കാർഡ് ഇല്ലാതെ തന്നെ ഏതെങ്കിലും ഒരു വിദ്യാർത്ഥിയുടെ കാർഡ് സ്കാൻ ചെയ്യുന്നത് ഇവിടെ ടെസ്റ്റ് ചെയ്യാം.
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                                <div class="sm:col-span-5">
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Select Student Card</label>
+                                    <select id="sim-card-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm font-semibold bg-white">
+                                        <!-- Populated via JS -->
+                                    </select>
+                                </div>
+                                <div class="sm:col-span-4">
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Card Top Orientation</label>
+                                    <select id="sim-orientation-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm font-semibold bg-white">
+                                        <option value="A">A (Top) — Present</option>
+                                        <option value="B">B (Right) — Late / Present</option>
+                                        <option value="C">C (Bottom) — Present</option>
+                                        <option value="D">D (Left) — Absent</option>
+                                    </select>
+                                </div>
+                                <div class="sm:col-span-3">
+                                    <button onclick="runSimulatedCardScan()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-3 rounded-xl text-xs sm:text-sm shadow-sm transition">
+                                        <i class="fa-solid fa-qrcode mr-1"></i> Scan Card
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Student Roster Quick-Toggle Grid -->
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                            <div>
+                                <h3 class="font-bold text-base text-slate-900">
+                                    Class Roster / ഹാജർ പട്ടിക
+                                </h3>
+                                <p class="text-xs text-slate-500">
+                                    Tap any student card to toggle <strong class="text-emerald-700">Present</strong> / <strong class="text-rose-700">Absent</strong>
+                                </p>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <button onclick="markAllPresent()" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition">
+                                    <i class="fa-solid fa-check-double mr-1"></i> Mark All Present
+                                </button>
+                                <button onclick="resetTodayAttendance()" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition">
+                                    <i class="fa-solid fa-rotate-left mr-1"></i> Reset All Absent
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Student Cards Grid -->
+                        <div id="attendance-student-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                            <!-- Populated dynamically via JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- RIGHT 5 COLS: WHATSAPP GROUP SHARE PANEL (ABSENTEES FOCUS + OPTIONAL PRESENT) -->
+                <div class="lg:col-span-5 space-y-6">
+                    <div class="bg-white rounded-2xl border-2 border-emerald-500/40 p-5 shadow-md space-y-4 sticky top-20">
+                        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-10 h-10 rounded-xl bg-[#25D366] text-white flex items-center justify-center text-xl shadow-sm">
+                                    <i class="fa-brands fa-whatsapp"></i>
+                                </div>
+                                <div>
+                                    <h3 class="font-extrabold text-base text-slate-900">
+                                        WhatsApp Group Share
+                                    </h3>
+                                    <p class="text-xs text-slate-500">വാട്സാപ്പ് ഗ്രൂപ്പിലേക്ക് ഷെയർ ചെയ്യുക</p>
+                                </div>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-extrabold border border-rose-200">
+                                Absentees Focus
+                            </span>
+                        </div>
+
+                        <!-- Share Mode & Optional Present Toggle -->
+                        <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <div>
+                                    <span class="block text-xs font-extrabold text-slate-800">
+                                        1. Absentees List (ഇന്നത്തെ ആബ്സന്റീസ്)
+                                    </span>
+                                    <span class="text-[11px] text-slate-500">Always included by default (പ്രധാനമായും ആബ്സന്റീസ്)</span>
+                                </div>
+                                <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold">ON</span>
+                            </div>
+
+                            <div class="border-t border-slate-200 pt-2.5 flex items-center justify-between gap-3">
+                                <div>
+                                    <label for="toggle-include-present" class="block text-xs font-extrabold text-slate-800 cursor-pointer">
+                                        2. Include Present List? (പ്രസന്റ് ലിസ്റ്റ് കൂടി വേണോ?)
+                                    </label>
+                                    <span class="text-[11px] text-slate-500">Optional — Off by default (ആവശ്യമെങ്കിൽ മാത്രം ഓൺ ചെയ്യുക)</span>
+                                </div>
+                                <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                                    <input type="checkbox" id="toggle-include-present" onchange="updateWhatsAppPreview()" class="sr-only peer">
+                                    <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                                </label>
+                            </div>
+
+                            <!-- Language Format Selector -->
+                            <div class="border-t border-slate-200 pt-2.5 flex items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-slate-700">Message Language:</span>
+                                <div class="flex bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-bold">
+                                    <button type="button" onclick="setMessageLang('bilingual')" id="lang-btn-bilingual" class="px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm">Mal + Eng</button>
+                                    <button type="button" onclick="setMessageLang('ml')" id="lang-btn-ml" class="px-2.5 py-1 rounded-md text-slate-600">മലയാളം</button>
+                                    <button type="button" onclick="setMessageLang('en')" id="lang-btn-en" class="px-2.5 py-1 rounded-md text-slate-600">English</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Editable WhatsApp Message Preview Box -->
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="text-xs font-bold text-slate-700">
+                                    Message Preview (ആവശ്യമെങ്കിൽ തിരുത്താം):
+                                </label>
+                                <button type="button" onclick="updateWhatsAppPreview(true)" class="text-[11px] font-semibold text-blue-600 hover:underline">
+                                    <i class="fa-solid fa-arrows-rotate"></i> Refresh Text
+                                </button>
+                            </div>
+                            <textarea id="whatsapp-message-box" rows="10" class="w-full rounded-xl border border-slate-300 bg-[#efeae2]/40 p-3 text-xs sm:text-sm font-medium text-slate-900 leading-relaxed focus:ring-2 focus:ring-emerald-500 focus:outline-none"></textarea>
+                        </div>
+
+                        <!-- Share Buttons -->
+                        <div class="space-y-2.5 pt-1">
+                            <button onclick="shareToWhatsAppGroup()" class="w-full bg-[#25D366] hover:bg-[#1ebe5d] text-white font-extrabold py-3.5 px-4 rounded-xl shadow-lg shadow-emerald-500/20 transition flex items-center justify-center gap-2.5 text-sm sm:text-base">
+                                <i class="fa-brands fa-whatsapp text-xl"></i>
+                                <span>Share to WhatsApp Group (വാട്സാപ്പ് ഗ്രൂപ്പിൽ അയക്കുക)</span>
+                            </button>
+
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="copyWhatsAppMessage()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-2.5 px-3 rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-1.5">
+                                    <i class="fa-regular fa-copy"></i> Copy Text
+                                </button>
+                                <button onclick="nativeSystemShare()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 px-3 rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-1.5">
+                                    <i class="fa-solid fa-share-nodes"></i> Other Apps
+                                </button>
+                            </div>
+                            <p class="text-[11px] text-slate-500 text-center">
+                                <i class="fa-solid fa-circle-info text-emerald-600"></i>
+                                "Share to WhatsApp Group" ക്ലിക്ക് ചെയ്യുമ്പോൾ വാട്സാപ്പ് തുറക്കുകയും നിങ്ങളുടെ <strong>ക്ലാസ്സ് ഗ്രൂപ്പ് / സ്റ്റാഫ് ഗ്രൂപ്പ്</strong> തിരഞ്ഞെടുത്ത് അയക്കാനും സാധിക്കും.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =====================================================================
+             TAB 2: STUDENT ROSTER MANAGEMENT
+        ====================================================================== -->
+        <section id="view-students" class="hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Left Form: Single & Bulk Add -->
+                <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm h-fit space-y-5">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                            <i class="fa-solid fa-user-plus text-emerald-600"></i> Add Student / വിദ്യാർത്ഥിയെ ചേർക്കുക
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">Assign each student a Roll No / Plickers Card ID (#1 - #60).</p>
+                    </div>
+
+                    <form onsubmit="addOrUpdateStudent(event)" class="space-y-3">
+                        <div class="grid grid-cols-3 gap-2.5">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Card / Roll #</label>
+                                <input type="number" id="input-card-id" min="1" max="60" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold">
+                            </div>
+                            <div class="col-span-2">
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Student Name (പേര്)</label>
+                                <input type="text" id="input-stu-name" required placeholder="ഉദാ: അരുൺ കുമാർ / Arun Kumar" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Parent WhatsApp No (Optional / നിർബന്ധമില്ല)</label>
+                            <input type="tel" id="input-stu-phone" placeholder="e.g. 919876543210" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                        </div>
+                        <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl shadow-sm transition">
+                            <i class="fa-solid fa-plus mr-1"></i> Save Student
+                        </button>
+                    </form>
+
+                    <!-- Bulk Add -->
+                    <div class="border-t border-slate-100 pt-4 space-y-2">
+                        <label class="block text-xs font-bold text-slate-700">
+                            Bulk Add Students (ഒന്നിലധികം പേരുകൾ ഒന്നിച്ച് ചേർക്കാൻ — ഓരോ വരിയിലും ഓരോ പേര്):
+                        </label>
+                        <textarea id="bulk-names-textarea" rows="4" placeholder="അരുൺ കുമാർ (Arun Kumar)&#10;മീര കൃഷ്ണൻ (Meera Krishnan)&#10;ഫാത്തിമ ബീവി (Fathima Beevi)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"></textarea>
+                        <button onclick="bulkAddStudentsList()" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-2 px-3 rounded-xl text-xs transition">
+                            <i class="fa-solid fa-users-line mr-1"></i> Auto-Assign Card Numbers & Add
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right Table: Roster List -->
+                <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div>
+                            <h3 class="text-lg font-bold text-slate-900">Class Students List (വിദ്യാർത്ഥികളുടെ പട്ടിക)</h3>
+                            <p class="text-xs text-slate-500">Card IDs match the printed QR cards (#1, #2, #3...).</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button onclick="resetSampleStudents()" class="text-xs font-semibold text-emerald-700 hover:underline">
+                                Restore Sample 10 Students
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-200 text-xs font-bold text-slate-500 uppercase">
+                                    <th class="py-2.5 px-3">Card #</th>
+                                    <th class="py-2.5 px-3">Student Name (പേര്)</th>
+                                    <th class="py-2.5 px-3">Parent Phone</th>
+                                    <th class="py-2.5 px-3 text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="students-table-body" class="divide-y divide-slate-100 text-sm">
+                                <!-- Rendered via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =====================================================================
+             TAB 3: PRINTABLE PLICKERS-COMPATIBLE QR CARDS
+        ====================================================================== -->
+        <section id="view-cards" class="hidden space-y-6">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-900">
+                        Printable Attendance & Quiz QR Cards / പ്രിന്റ് ചെയ്യാവുന്ന കാർഡുകൾ
+                    </h2>
+                    <p class="text-xs sm:text-sm text-slate-600 mt-0.5">
+                        ഈ കാർഡുകൾ <strong>Plickers Quiz</strong>-നും <strong>Attendance</strong>-നും ഒരുപോലെ ഉപയോഗിക്കാം. ഹാജർ രേഖപ്പെടുത്താൻ <strong>A</strong> മുകളിൽ വരത്തക്കവിധം കാർഡ് ഉയർത്തിപ്പിടിക്കുക.
+                    </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="flex items-center gap-2">
+                        <label class="text-xs font-bold text-slate-700">Total Cards:</label>
+                        <select id="print-card-count" onchange="renderPrintableCards()" class="rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold bg-white">
+                            <option value="12">Cards #1 - #12</option>
+                            <option value="20" selected>Cards #1 - #20</option>
+                            <option value="30">Cards #1 - #30</option>
+                        </select>
+                    </div>
+                    <button onclick="window.print()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl shadow-md transition flex items-center gap-2">
+                        <i class="fa-solid fa-print"></i> Print Cards (പ്രിന്റ് ചെയ്യുക)
+                    </button>
+                </div>
+            </div>
+
+            <div id="printable-cards-area" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                <!-- Cards generated via JS -->
+            </div>
+        </section>
+
+        <!-- =====================================================================
+             TAB 4: ATTENDANCE HISTORY & CSV EXPORT
+        ====================================================================== -->
+        <section id="view-history" class="hidden space-y-6">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-900">
+                        Saved Attendance Records / മുൻ ദിവസങ്ങളിലെ ഹാജർ വിവരങ്ങൾ
+                    </h2>
+                    <p class="text-xs sm:text-sm text-slate-500">
+                        Load any saved date back into the editor, share past absentees to WhatsApp, or download CSV.
+                    </p>
+                </div>
+                <button onclick="exportAllAttendanceCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs sm:text-sm shadow-sm transition flex items-center gap-2">
+                    <i class="fa-solid fa-file-csv"></i> Export CSV Report
+                </button>
+            </div>
+
+            <div id="history-list-container" class="space-y-3">
+                <!-- Rendered via JS -->
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500 no-print">
+        Plickers-Style Classroom Attendance & WhatsApp Group Absentees Reporter • Malayalam & English
+    </footer>
+
+    <!-- =========================================================================
+         JAVASCRIPT APPLICATION LOGIC
+    ========================================================================== -->
+    <script>
+        // ---------------------------------------------------------------------
+        // 1. DEFAULT SAMPLE DATA (Kerala Classroom Roster)
+        // ---------------------------------------------------------------------
+        const DEFAULT_STUDENTS = [
+            { cardId: 1, name: 'അരുൺ കുമാർ (Arun Kumar)', phone: '' },
+            { cardId: 2, name: 'മീര കൃഷ്ണൻ (Meera Krishnan)', phone: '' },
+            { cardId: 3, name: 'ഫാത്തിമ ബീവി (Fathima Beevi)', phone: '' },
+            { cardId: 4, name: 'രാഹുൽ മേനോൻ (Rahul Menon)', phone: '' },
+            { cardId: 5, name: 'അഞ്ജലി നായർ (Anjali Nair)', phone: '' },
+            { cardId: 6, name: 'മുഹമ്മദ് റിയാസ് (Muhammed Riyas)', phone: '' },
+            { cardId: 7, name: 'ദിയ ജോർജ് (Diya George)', phone: '' },
+            { cardId: 8, name: 'നിതിൻ ദാസ് (Nithin Das)', phone: '' },
+            { cardId: 9, name: 'ശ്രീലക്ഷ്മി പി (Sreelakshmi P)', phone: '' },
+            { cardId: 10, name: 'അഭിനവ് കെ (Abhinav K)', phone: '' }
+        ];
+
+        // ---------------------------------------------------------------------
+        // 2. APPLICATION STATE & STORAGE
+        // ---------------------------------------------------------------------
+        let state = {
+            className: 'Class 8 A',
+            selectedDate: getTodayISO(),
+            students: [],
+            // attendanceByDate: { "2026-12-05": { 1: "P", 2: "P", 5: "L" } } (absent if missing or "A")
+            attendanceByDate: {},
+            messageLang: 'bilingual' // 'bilingual' | 'ml' | 'en'
+        };
+
+        function getTodayISO() {
+            const now = new Date();
+            const offset = now.getTimezoneOffset() * 60000;
+            return new Date(now.getTime() - offset).toISOString().split('T')[0];
+        }
+
+        function formatReadableDate(isoStr) {
+            if (!isoStr) return '';
+            const parts = isoStr.split('-');
+            if (parts.length !== 3) return isoStr;
+            const dateObj = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            const daysMl = ['ഞായർ', 'തിങ്കൾ', 'ചൊവ്വ', 'ബുധൻ', 'വ്യാഴം', 'വെള്ളി', 'ശനി'];
+            const dayName = daysMl[dateObj.getDay()] || '';
+            return `${parts[2]}-${parts[1]}-${parts[0]} (${dayName})`;
+        }
+
+        function loadState() {
+            try {
+                const savedClass = localStorage.getItem('plickers_att_classname');
+                const savedStudents = localStorage.getItem('plickers_att_students');
+                const savedRecords = localStorage.getItem('plickers_att_records');
+
+                if (savedClass) state.className = savedClass;
+                state.students = savedStudents ? JSON.parse(savedStudents) : JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
+                state.attendanceByDate = savedRecords ? JSON.parse(savedRecords) : {};
+            } catch (e) {
+                console.error('Failed to load attendance state:', e);
+                state.students = JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
+                state.attendanceByDate = {};
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem('plickers_att_classname', state.className);
+                localStorage.setItem('plickers_att_students', JSON.stringify(state.students));
+                localStorage.setItem('plickers_att_records', JSON.stringify(state.attendanceByDate));
+            } catch (e) {
+                console.error('Failed to save state:', e);
+            }
+        }
+
+        function getTodayRecord() {
+            if (!state.attendanceByDate[state.selectedDate]) {
+                state.attendanceByDate[state.selectedDate] = {};
+            }
+            return state.attendanceByDate[state.selectedDate];
+        }
+
+        // ---------------------------------------------------------------------
+        // 3. SOUND FEEDBACK & TOAST NOTIFICATIONS
+        // ---------------------------------------------------------------------
+        function playScanBeep() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.11);
+                gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.15);
+            } catch (e) {
+                // AudioContext blocked or unavailable
+            }
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgClass = type === 'success' ? 'bg-slate-900 text-white border-emerald-500' :
+                            type === 'warning' ? 'bg-amber-600 text-white border-amber-300' :
+                            'bg-rose-600 text-white border-rose-300';
+
+            toast.className = `${bgClass} border-l-4 px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm font-semibold flex items-center gap-2.5 transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.innerHTML = `<i class="fa-solid ${type === 'success' ? 'fa-circle-check text-emerald-400' : 'fa-circle-info'}"></i><span>${message}</span>`;
+
+            container.appendChild(toast);
+            requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        // ---------------------------------------------------------------------
+        // 4. NAVIGATION TABS
+        // ---------------------------------------------------------------------
+        function switchTab(tabName) {
+            ['attendance', 'students', 'cards', 'history'].forEach(t => {
+                document.getElementById(`view-${t}`).classList.add('hidden');
+                const btn = document.getElementById(`tab-${t}`);
+                btn.classList.remove('active');
+                btn.classList.add('text-slate-700');
+            });
+
+            document.getElementById(`view-${tabName}`).classList.remove('hidden');
+            const activeBtn = document.getElementById(`tab-${tabName}`);
+            activeBtn.classList.add('active');
+            activeBtn.classList.remove('text-slate-700');
+
+            if (tabName !== 'attendance') {
+                stopCamera();
+            }
+
+            if (tabName === 'attendance') renderAttendanceWorkspace();
+            if (tabName === 'students') renderStudentsTable();
+            if (tabName === 'cards') renderPrintableCards();
+            if (tabName === 'history') renderHistoryView();
+        }
+
+        // ---------------------------------------------------------------------
+        // 5. ATTENDANCE WORKSPACE RENDERING & TOGGLES
+        // ---------------------------------------------------------------------
+        function saveClassMetadata() {
+            state.className = document.getElementById('class-name-input').value.trim() || 'Class';
+            saveState();
+            updateWhatsAppPreview();
+        }
+
+        function onDateChanged() {
+            state.selectedDate = document.getElementById('attendance-date-input').value || getTodayISO();
+            renderAttendanceWorkspace();
+        }
+
+        function renderAttendanceWorkspace() {
+            document.getElementById('class-name-input').value = state.className;
+            document.getElementById('attendance-date-input').value = state.selectedDate;
+
+            const record = getTodayRecord();
+            const sortedStudents = [...state.students].sort((a, b) => a.cardId - b.cardId);
+
+            let presentCount = 0;
+            sortedStudents.forEach(s => {
+                if (record[s.cardId] === 'P' || record[s.cardId] === 'L') presentCount++;
+            });
+            const absentCount = sortedStudents.length - presentCount;
+
+            document.getElementById('stat-total').textContent = sortedStudents.length;
+            document.getElementById('stat-present').textContent = presentCount;
+            document.getElementById('stat-absent').textContent = absentCount;
+
+            // Render Student Toggle Grid
+            const grid = document.getElementById('attendance-student-grid');
+            if (sortedStudents.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center py-6 text-slate-500 text-sm">No students added yet. Go to the Students tab to add your class list.</div>`;
+            } else {
+                grid.innerHTML = sortedStudents.map(stu => {
+                    const status = record[stu.cardId]; // 'P' = Present, 'L' = Late/Present, undefined = Absent
+                    const isPresent = status === 'P' || status === 'L';
+                    const cardStyle = isPresent
+                        ? 'bg-emerald-50 border-emerald-400 text-emerald-950 shadow-sm'
+                        : 'bg-rose-50/70 border-rose-200 text-slate-800 hover:border-rose-400';
+
+                    const badgeHtml = isPresent
+                        ? `<span class="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-extrabold tracking-wide">${status === 'L' ? 'LATE ✓' : 'PRESENT'}</span>`
+                        : `<span class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold tracking-wide">ABSENT</span>`;
+
+                    return `
+                        <button type="button" onclick="toggleStudentStatus(${stu.cardId})"
+                            class="border-2 ${cardStyle} rounded-xl p-3 text-left transition flex flex-col justify-between gap-1.5 active:scale-[0.98]">
+                            <div class="flex items-center justify-between w-full">
+                                <span class="text-xs font-extrabold px-1.5 py-0.5 rounded bg-white/80 text-slate-700 border border-slate-200">#${stu.cardId}</span>
+                                ${badgeHtml}
+                            </div>
+                            <span class="text-xs sm:text-sm font-bold leading-snug line-clamp-1">${escapeHtml(stu.name)}</span>
+                        </button>
+                    `;
+                }).join('');
+            }
+
+            // Populate Simulator Select
+            const simSelect = document.getElementById('sim-card-select');
+            if (simSelect) {
+                const prev = simSelect.value;
+                simSelect.innerHTML = sortedStudents.map(s => `<option value="${s.cardId}">Card #${s.cardId} — ${escapeHtml(s.name)}</option>`).join('');
+                if (prev && sortedStudents.some(s => String(s.cardId) === prev)) simSelect.value = prev;
+            }
+
+            updateWhatsAppPreview();
+        }
+
+        function toggleStudentStatus(cardId) {
+            const record = getTodayRecord();
+            if (record[cardId] === 'P' || record[cardId] === 'L') {
+                delete record[cardId]; // Mark Absent
+            } else {
+                record[cardId] = 'P'; // Mark Present
+            }
+            saveState();
+            renderAttendanceWorkspace();
+        }
+
+        function markStudentFromScan(cardId, orientation = 'A', source = 'Camera') {
+            const stu = state.students.find(s => Number(s.cardId) === Number(cardId));
+            if (!stu) {
+                showToast(`Scanned Card #${cardId} (Not in class roster)`, 'warning');
+                return;
+            }
+
+            const record = getTodayRecord();
+            const prevStatus = record[cardId];
+
+            if (orientation === 'D') {
+                // D = Absent if explicitly held sideways left
+                delete record[cardId];
+            } else if (orientation === 'B') {
+                record[cardId] = 'L'; // Late / Present
+            } else {
+                record[cardId] = 'P'; // Present (Default for A or C)
+            }
+
+            saveState();
+            renderAttendanceWorkspace();
+
+            const statusLabel = orientation === 'D' ? 'ABSENT' : orientation === 'B' ? 'PRESENT (Late)' : 'PRESENT';
+            document.getElementById('last-scanned-banner').textContent = `Card #${stu.cardId} — ${stu.name} [${statusLabel}]`;
+
+            if (prevStatus !== record[cardId]) {
+                playScanBeep();
+                const viewport = document.getElementById('camera-viewport-box');
+                if (viewport) {
+                    viewport.classList.remove('scan-flash');
+                    void viewport.offsetWidth;
+                    viewport.classList.add('scan-flash');
+                }
+                showToast(`[${source}] #${stu.cardId} ${stu.name.split('(')[0].trim()} → ${statusLabel}`);
+            }
+        }
+
+        function markAllPresent() {
+            const record = getTodayRecord();
+            state.students.forEach(s => {
+                record[s.cardId] = 'P';
+            });
+            saveState();
+            renderAttendanceWorkspace();
+            showToast('All students marked Present!');
+        }
+
+        function resetTodayAttendance() {
+            state.attendanceByDate[state.selectedDate] = {};
+            saveState();
+            renderAttendanceWorkspace();
+            showToast('Attendance reset (All Absent).', 'warning');
+        }
+
+        // ---------------------------------------------------------------------
+        // 6. WHATSAPP GROUP MESSAGE GENERATOR & SHARING
+        // ---------------------------------------------------------------------
+        function setMessageLang(lang) {
+            state.messageLang = lang;
+            ['bilingual', 'ml', 'en'].forEach(l => {
+                const btn = document.getElementById(`lang-btn-${l}`);
+                if (l === lang) {
+                    btn.className = 'px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm';
+                } else {
+                    btn.className = 'px-2.5 py-1 rounded-md text-slate-600';
+                }
+            });
+            updateWhatsAppPreview(true);
+        }
+
+        function buildWhatsAppMessageText() {
+            const record = getTodayRecord();
+            const sortedStudents = [...state.students].sort((a, b) => a.cardId - b.cardId);
+
+            const presentList = [];
+            const absentList = [];
+
+            sortedStudents.forEach(stu => {
+                const st = record[stu.cardId];
+                if (st === 'P' || st === 'L') {
+                    presentList.push({ ...stu, late: st === 'L' });
+                } else {
+                    absentList.push(stu);
+                }
+            });
+
+            const includePresent = document.getElementById('toggle-include-present').checked;
+            const dateStr = formatReadableDate(state.selectedDate);
+            const cls = state.className || 'Class';
+            const lang = state.messageLang;
+
+            let lines = [];
+
+            // Header
+            if (lang === 'ml') {
+                lines.push(`📋 *ഇന്നത്തെ ഹാജർ റിപ്പോർട്ട് - ${cls}*`);
+                lines.push(`📅 തീയതി: *${dateStr}*`);
+                lines.push(`👥 ആകെ: ${sortedStudents.length} | ✅ ഹാജർ: ${presentList.length} | ❌ ആബ്സന്റ്: *${absentList.length}*`);
+            } else if (lang === 'en') {
+                lines.push(`📋 *Daily Attendance Report - ${cls}*`);
+                lines.push(`📅 Date: *${dateStr}*`);
+                lines.push(`👥 Total: ${sortedStudents.length} | ✅ Present: ${presentList.length} | ❌ Absent: *${absentList.length}*`);
+            } else {
+                lines.push(`📋 *Attendance Report / ഹാജർ റിപ്പോർട്ട് - ${cls}*`);
+                lines.push(`📅 Date / തീയതി: *${dateStr}*`);
+                lines.push(`👥 Total: ${sortedStudents.length} | ✅ Present: ${presentList.length} | ❌ Absent: *${absentList.length}*`);
+            }
+
+            lines.push(`────────────────────`);
+
+            // Absentees Section (Always Shown)
+            if (absentList.length === 0) {
+                if (lang === 'ml') {
+                    lines.push(`🎉 *ഇന്ന് ആരും ആബ്സന്റ് ഇല്ല (100% ഹാജർ).*`);
+                } else if (lang === 'en') {
+                    lines.push(`🎉 *No Absentees Today (100% Full Attendance).*`);
+                } else {
+                    lines.push(`🎉 *No Absentees Today / ഇന്ന് ആരും ആബ്സന്റ് ഇല്ല (100% ഹാജർ).*`);
+                }
+            } else {
+                if (lang === 'ml') {
+                    lines.push(`❌ *ഇന്നത്തെ ആബ്സന്റീസ് (${absentList.length}):*`);
+                } else if (lang === 'en') {
+                    lines.push(`❌ *Today's Absentees (${absentList.length}):*`);
+                } else {
+                    lines.push(`❌ *Today's Absentees / ഇന്നത്തെ ആബ്സന്റീസ് (${absentList.length}):*`);
+                }
+
+                absentList.forEach((stu, idx) => {
+                    lines.push(`${idx + 1}. ${stu.name} (Roll #${stu.cardId})`);
+                });
+            }
+
+            // Optional Present Section (ONLY when toggle is ON)
+            if (includePresent) {
+                lines.push(``);
+                if (lang === 'ml') {
+                    lines.push(`✅ *ഹാജരായവർ / Present (${presentList.length}):*`);
+                } else if (lang === 'en') {
+                    lines.push(`✅ *Present Students (${presentList.length}):*`);
+                } else {
+                    lines.push(`✅ *Present Students / ഹാജരായവർ (${presentList.length}):*`);
+                }
+
+                if (presentList.length === 0) {
+                    lines.push(`- None -`);
+                } else {
+                    presentList.forEach((stu, idx) => {
+                        const lateTag = stu.late ? ' [Late]' : '';
+                        lines.push(`${idx + 1}. ${stu.name} (#${stu.cardId})${lateTag}`);
+                    });
+                }
+            }
+
+            return lines.join('\n');
+        }
+
+        function updateWhatsAppPreview() {
+            const box = document.getElementById('whatsapp-message-box');
+            if (box) {
+                box.value = buildWhatsAppMessageText();
+            }
+        }
+
+        function shareToWhatsAppGroup() {
+            const text = document.getElementById('whatsapp-message-box').value.trim();
+            if (!text) return;
+
+            // Standard WhatsApp universal link without a phone number opens WhatsApp's
+            // Contact & Group Picker directly so the user can choose any WhatsApp Group!
+            const encoded = encodeURIComponent(text);
+            const waUrl = `https://api.whatsapp.com/send?text=${encoded}`;
+            window.open(waUrl, '_blank', 'noopener,noreferrer');
+            showToast('Opening WhatsApp — select your Group to send!');
+        }
+
+        function copyWhatsAppMessage() {
+            const box = document.getElementById('whatsapp-message-box');
+            box.select();
+            box.setSelectionRange(0, 99999);
+            try {
+                document.execCommand('copy');
+                showToast('Attendance message copied to clipboard!');
+            } catch (err) {
+                showToast('Could not copy automatically. Please select and copy.', 'warning');
+            }
+        }
+
+        async function nativeSystemShare() {
+            const text = document.getElementById('whatsapp-message-box').value.trim();
+            if (navigator.share) {
+                try {
+                    await navigator.share({
+                        title: `${state.className} Attendance`,
+                        text: text
+                    });
+                } catch (err) {
+                    // User cancelled share sheet
+                }
+            } else {
+                copyWhatsAppMessage();
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // 7. LIVE CAMERA QR SCANNER (jsQR) & SIMULATOR
+        // ---------------------------------------------------------------------
+        let videoStream = null;
+        let scanAnimFrame = null;
+        let currentFacingMode = 'environment';
+        let lastScanCooldown = {};
+
+        function setScannerMode(mode) {
+            const camPanel = document.getElementById('scanner-camera-panel');
+            const simPanel = document.getElementById('scanner-simulator-panel');
+            const btnCam = document.getElementById('btn-mode-camera');
+            const btnSim = document.getElementById('btn-mode-simulator');
+
+            if (mode === 'camera') {
+                camPanel.classList.remove('hidden');
+                simPanel.classList.add('hidden');
+                btnCam.className = 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white transition';
+                btnSim.className = 'px-3 py-1.5 rounded-lg text-slate-300 hover:text-white transition';
+            } else {
+                stopCamera();
+                camPanel.classList.add('hidden');
+                simPanel.classList.remove('hidden');
+                btnSim.className = 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white transition';
+                btnCam.className = 'px-3 py-1.5 rounded-lg text-slate-300 hover:text-white transition';
+            }
+        }
+
+        async function startCamera() {
+            try {
+                stopCamera();
+                const constraints = {
+                    video: {
+                        facingMode: currentFacingMode,
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                };
+
+                videoStream = await navigator.mediaDevices.getUserMedia(constraints);
+                const video = document.getElementById('att-video');
+                video.srcObject = videoStream;
+                await video.play();
+
+                document.getElementById('camera-off-placeholder').classList.add('hidden');
+                document.getElementById('btn-cam-start').classList.add('hidden');
+                document.getElementById('btn-cam-stop').classList.remove('hidden');
+
+                scanAnimFrame = requestAnimationFrame(scanVideoFrameLoop);
+                showToast('Camera started! Hold Plickers QR cards in front of camera.');
+            } catch (err) {
+                console.error('Camera access error:', err);
+                showToast('Camera permission denied or unavailable. Use Card Simulator or tap students directly.', 'error');
+            }
+        }
+
+        function stopCamera() {
+            if (scanAnimFrame) {
+                cancelAnimationFrame(scanAnimFrame);
+                scanAnimFrame = null;
+            }
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+                videoStream = null;
+            }
+            const video = document.getElementById('att-video');
+            if (video) video.srcObject = null;
+
+            const placeholder = document.getElementById('camera-off-placeholder');
+            if (placeholder) placeholder.classList.remove('hidden');
+            const startBtn = document.getElementById('btn-cam-start');
+            if (startBtn) startBtn.classList.remove('hidden');
+            const stopBtn = document.getElementById('btn-cam-stop');
+            if (stopBtn) stopBtn.classList.add('hidden');
+        }
+
+        function flipCamera() {
+            currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
+            if (videoStream) startCamera();
+        }
+
+        function determineQROrientation(loc) {
+            // Compute top-edge angle of QR finder patterns to determine A, B, C, or D
+            const dx = loc.topRightCorner.x - loc.topLeftCorner.x;
+            const dy = loc.topRightCorner.y - loc.topLeftCorner.y;
+            const deg = Math.atan2(dy, dx) * (180 / Math.PI);
+
+            if (deg >= -45 && deg < 45) return 'A';
+            if (deg >= 45 && deg < 135) return 'D';
+            if (deg >= -135 && deg < -45) return 'B';
+            return 'C';
+        }
+
+        function scanVideoFrameLoop() {
+            const video = document.getElementById('att-video');
+            const overlay = document.getElementById('att-overlay-canvas');
+            const hiddenCanvas = document.getElementById('att-hidden-canvas');
+
+            if (!videoStream || video.readyState !== video.HAVE_ENOUGH_DATA) {
+                scanAnimFrame = requestAnimationFrame(scanVideoFrameLoop);
+                return;
+            }
+
+            const w = video.videoWidth;
+            const h = video.videoHeight;
+            overlay.width = w;
+            overlay.height = h;
+            hiddenCanvas.width = w;
+            hiddenCanvas.height = h;
+
+            const ctx = hiddenCanvas.getContext('2d', { willReadFrequently: true });
+            const oCtx = overlay.getContext('2d');
+            ctx.drawImage(video, 0, 0, w, h);
+            oCtx.clearRect(0, 0, w, h);
+
+            const imageData = ctx.getImageData(0, 0, w, h);
+            if (typeof jsQR !== 'undefined') {
+                const code = jsQR(imageData.data, w, h, { inversionAttempts: 'dontInvert' });
+                if (code && code.data) {
+                    const match = code.data.match(/PLICKERS_CARD:(\d+)/i) || code.data.match(/^(\d+)$/);
+                    if (match) {
+                        const cardId = parseInt(match[1], 10);
+                        const orientation = determineQROrientation(code.location);
+
+                        // Draw bounding polygon on live overlay
+                        const loc = code.location;
+                        oCtx.strokeStyle = '#10b981';
+                        oCtx.lineWidth = 6;
+                        oCtx.beginPath();
+                        oCtx.moveTo(loc.topLeftCorner.x, loc.topLeftCorner.y);
+                        oCtx.lineTo(loc.topRightCorner.x, loc.topRightCorner.y);
+                        oCtx.lineTo(loc.bottomRightCorner.x, loc.bottomRightCorner.y);
+                        oCtx.lineTo(loc.bottomLeftCorner.x, loc.bottomLeftCorner.y);
+                        oCtx.closePath();
+                        oCtx.stroke();
+
+                        // Label box
+                        oCtx.fillStyle = '#059669';
+                        oCtx.fillRect(loc.topLeftCorner.x, loc.topLeftCorner.y - 34, 150, 30);
+                        oCtx.fillStyle = '#ffffff';
+                        oCtx.font = 'bold 16px sans-serif';
+                        oCtx.fillText(`Card #${cardId} (${orientation})`, loc.topLeftCorner.x + 8, loc.topLeftCorner.y - 13);
+
+                        // Throttle duplicate scans within 1.5s
+                        const now = Date.now();
+                        const key = `${cardId}_${orientation}`;
+                        if (!lastScanCooldown[key] || now - lastScanCooldown[key] > 1500) {
+                            lastScanCooldown[key] = now;
+                            markStudentFromScan(cardId, orientation, 'Camera');
+                        }
+                    }
+                }
+            }
+
+            scanAnimFrame = requestAnimationFrame(scanVideoFrameLoop);
+        }
+
+        function runSimulatedCardScan() {
+            const cardId = parseInt(document.getElementById('sim-card-select').value, 10);
+            const orientation = document.getElementById('sim-orientation-select').value;
+            if (!cardId) return;
+            markStudentFromScan(cardId, orientation, 'Simulator');
+        }
+
+        // ---------------------------------------------------------------------
+        // 8. STUDENT ROSTER CRUD
+        // ---------------------------------------------------------------------
+        function renderStudentsTable() {
+            const tbody = document.getElementById('students-table-body');
+            const sorted = [...state.students].sort((a, b) => a.cardId - b.cardId);
+
+            tbody.innerHTML = sorted.map(s => `
+                <tr class="hover:bg-slate-50">
+                    <td class="py-2.5 px-3 font-extrabold text-emerald-700">#${s.cardId}</td>
+                    <td class="py-2.5 px-3 font-bold text-slate-800">${escapeHtml(s.name)}</td>
+                    <td class="py-2.5 px-3 text-xs text-slate-500">${escapeHtml(s.phone || '—')}</td>
+                    <td class="py-2.5 px-3 text-right">
+                        <button onclick="deleteStudent(${s.cardId})" class="text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg text-xs font-semibold">
+                            <i class="fa-solid fa-trash"></i> Remove
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+
+            const nextId = sorted.reduce((max, s) => Math.max(max, s.cardId), 0) + 1;
+            document.getElementById('input-card-id').value = nextId;
+        }
+
+        function addOrUpdateStudent(e) {
+            e.preventDefault();
+            const cardId = parseInt(document.getElementById('input-card-id').value, 10);
+            const name = document.getElementById('input-stu-name').value.trim();
+            const phone = document.getElementById('input-stu-phone').value.trim();
+            if (!cardId || !name) return;
+
+            const idx = state.students.findIndex(s => s.cardId === cardId);
+            if (idx !== -1) {
+                state.students[idx] = { cardId, name, phone };
+                showToast(`Updated Card #${cardId} — ${name}`);
+            } else {
+                state.students.push({ cardId, name, phone });
+                showToast(`Added Card #${cardId} — ${name}`);
+            }
+
+            document.getElementById('input-stu-name').value = '';
+            document.getElementById('input-stu-phone').value = '';
+            saveState();
+            renderStudentsTable();
+        }
+
+        function bulkAddStudentsList() {
+            const raw = document.getElementById('bulk-names-textarea').value.trim();
+            if (!raw) return;
+
+            const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
+            let nextId = state.students.reduce((max, s) => Math.max(max, s.cardId), 0) + 1;
+
+            lines.forEach(name => {
+                state.students.push({ cardId: nextId++, name, phone: '' });
+            });
+
+            document.getElementById('bulk-names-textarea').value = '';
+            saveState();
+            renderStudentsTable();
+            showToast(`Added ${lines.length} students!`);
+        }
+
+        function deleteStudent(cardId) {
+            state.students = state.students.filter(s => s.cardId !== cardId);
+            saveState();
+            renderStudentsTable();
+            showToast(`Removed Card #${cardId}`, 'warning');
+        }
+
+        function resetSampleStudents() {
+            state.students = JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
+            saveState();
+            renderStudentsTable();
+            showToast('Restored 10 sample students.');
+        }
+
+        // ---------------------------------------------------------------------
+        // 9. PRINTABLE PLICKERS-COMPATIBLE STUDENT CARDS
+        // ---------------------------------------------------------------------
+        function renderPrintableCards() {
+            const count = parseInt(document.getElementById('print-card-count').value, 10) || 20;
+            const container = document.getElementById('printable-cards-area');
+            container.innerHTML = '';
+
+            for (let i = 1; i <= count; i++) {
+                const stu = state.students.find(s => s.cardId === i);
+                const label = stu ? stu.name : 'Unassigned / പേര് ചേർത്തിട്ടില്ല';
+
+                const card = document.createElement('div');
+                card.className = 'plickers-card-sheet bg-white border-2 border-slate-300 rounded-2xl p-5 flex flex-col items-center justify-between shadow-sm';
+                card.innerHTML = `
+                    <div class="w-full flex items-center justify-between text-xs font-bold text-slate-500 border-b border-slate-100 pb-2 mb-3">
+                        <span class="text-slate-900 font-extrabold text-sm">CARD #${i}</span>
+                        <span class="truncate max-w-[170px] text-slate-700">${escapeHtml(label)}</span>
+                    </div>
+
+                    <div class="w-52 h-52 border-4 border-slate-900 rounded-xl relative flex items-center justify-center bg-white my-1">
+                        <span class="absolute side-label-top text-lg font-black text-emerald-700 tracking-widest">A</span>
+                        <span class="absolute side-label-right text-lg font-black text-slate-900 tracking-widest">B</span>
+                        <span class="absolute side-label-bottom text-lg font-black text-slate-900 tracking-widest">C</span>
+                        <span class="absolute side-label-left text-lg font-black text-slate-900 tracking-widest">D</span>
+
+                        <span class="absolute top-1.5 left-2 text-[11px] font-extrabold text-slate-400">#${i}</span>
+                        <span class="absolute top-1.5 right-2 text-[11px] font-extrabold text-slate-400">#${i}</span>
+                        <span class="absolute bottom-1.5 left-2 text-[11px] font-extrabold text-slate-400">#${i}</span>
+                        <span class="absolute bottom-1.5 right-2 text-[11px] font-extrabold text-slate-400">#${i}</span>
+
+                        <div id="att-qr-${i}" class="p-1 bg-white"></div>
+                    </div>
+
+                    <p class="text-[11px] text-slate-500 mt-3 text-center">
+                        ഹാജർ രേഖപ്പെടുത്താൻ <strong class="text-emerald-700">A</strong> മുകളിൽ വരത്തക്കവിധം ഉയർത്തിപ്പിടിക്കുക
+                    </p>
+                `;
+                container.appendChild(card);
+
+                const qrTarget = document.getElementById(`att-qr-${i}`);
+                if (typeof QRCode !== 'undefined' && qrTarget) {
+                    new QRCode(qrTarget, {
+                        text: `PLICKERS_CARD:${i}`,
+                        width: 124,
+                        height: 124,
+                        colorDark: '#000000',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.H
+                    });
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // 10. ATTENDANCE HISTORY & CSV EXPORT
+        // ---------------------------------------------------------------------
+        function renderHistoryView() {
+            const container = document.getElementById('history-list-container');
+            const dates = Object.keys(state.attendanceByDate).sort().reverse();
+
+            if (dates.length === 0) {
+                container.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-6 text-center text-slate-500 text-sm">No attendance records saved yet.</div>`;
+                return;
+            }
+
+            container.innerHTML = dates.map(d => {
+                const rec = state.attendanceByDate[d] || {};
+                const total = state.students.length;
+                let present = 0;
+                const absentees = [];
+
+                state.students.forEach(s => {
+                    if (rec[s.cardId] === 'P' || rec[s.cardId] === 'L') {
+                        present++;
+                    } else {
+                        absentees.push(s.name.split('(')[0].trim());
+                    }
+                });
+
+                return `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2.5 py-0.5 rounded-lg bg-slate-900 text-white text-xs font-extrabold">${formatReadableDate(d)}</span>
+                                <span class="text-xs font-bold text-emerald-700">Present: ${present}/${total}</span>
+                                <span class="text-xs font-bold text-rose-700">Absent: ${absentees.length}</span>
+                            </div>
+                            <p class="text-xs text-slate-600">
+                                <strong>Absentees:</strong> ${absentees.length > 0 ? escapeHtml(absentees.join(', ')) : 'None (100% Attendance)'}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button onclick="openHistoricalDate('${d}')" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+                                Open & Share on WhatsApp
+                            </button>
+                            <button onclick="deleteHistoricalDate('${d}')" class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs" title="Delete Record">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openHistoricalDate(dateStr) {
+            state.selectedDate = dateStr;
+            switchTab('attendance');
+        }
+
+        function deleteHistoricalDate(dateStr) {
+            delete state.attendanceByDate[dateStr];
+            saveState();
+            renderHistoryView();
+            showToast(`Deleted record for ${dateStr}`, 'warning');
+        }
+
+        function exportAllAttendanceCSV() {
+            const dates = Object.keys(state.attendanceByDate).sort();
+            if (dates.length === 0) {
+                showToast('No attendance records to export.', 'warning');
+                return;
+            }
+
+            const sortedStudents = [...state.students].sort((a, b) => a.cardId - b.cardId);
+            const headers = ['Card ID', 'Student Name', ...dates, 'Total Present', 'Attendance %'];
+            const rows = [headers.join(',')];
+
+            sortedStudents.forEach(stu => {
+                let presentDays = 0;
+                const dayCols = dates.map(d => {
+                    const st = (state.attendanceByDate[d] || {})[stu.cardId];
+                    if (st === 'P' || st === 'L') {
+                        presentDays++;
+                        return st === 'L' ? 'Late' : 'Present';
+                    }
+                    return 'Absent';
+                });
+                const pct = dates.length > 0 ? Math.round((presentDays / dates.length) * 100) : 0;
+                rows.push([
+                    stu.cardId,
+                    `"${stu.name.replace(/"/g, '""')}"`,
+                    ...dayCols,
+                    presentDays,
+                    `${pct}%`
+                ].join(','));
+            });
+
+            const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${state.className.replace(/\s+/g, '_')}_Attendance_${getTodayISO()}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Attendance CSV exported!');
+        }
+
+        // ---------------------------------------------------------------------
+        // 11. UTILITY & INITIALIZATION
+        // ---------------------------------------------------------------------
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            renderAttendanceWorkspace();
+        });
+    </script>
+</body>
+</html>
